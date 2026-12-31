@@ -98,8 +98,8 @@ repository's own tests passed afterwards.
 **Policy is enforced before the action, on the machine.** The decision is synchronous and local, so
 it cannot be bypassed by a network failure, and it is delivered to the developer as a refusal with a
 reason rather than a silent failure. Detection is structural rather than a blocklist of strings —
-commands are parsed and evaluated as verb-and-target, so obfuscated forms do not slip through, and a
-destructive verb nobody thought to enumerate is still checked against its target.
+commands are parsed and evaluated as verb-and-target, so many obfuscated forms are caught too. It is a
+guard rail, not a sandbox: a script's own actions, and some forms of a command, are not seen.
 
 **Policy can be measured before it is imposed.** `audit` mode records exactly what would have been
 blocked while allowing it. An organisation can quantify the disruption of a rule before turning it

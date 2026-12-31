@@ -54,6 +54,17 @@ from the credential — the client does not assert its own scope. Delivery is be
 durable local ledger behind it; `nexus drain` re-ships anything a network outage missed, and
 duplicates are discarded on receipt.
 
+**"Over TLS" is enforced, not assumed.** The workspace credential is only ever attached to an
+`https://` destination. If a gateway or account URL is configured with `http://` and the host is
+not this machine, the request is refused outright and the refusal is reported on stderr — it is
+never downgraded and never sent in clear. Nothing is lost by refusing: captured events stay in the
+local ledger, and `nexus drain` ships them once the destination is corrected. Loopback
+(`http://127.0.0.1`, the collector running on your own machine) is exempt, because those bytes
+never reach a network interface and that collector holds no credential of its own. The client also
+refuses to *follow* HTTP redirects on any credentialed request: an ingest, control or account
+endpoint that answers `301`/`302` is either misconfigured or hostile, and following it would
+replay your workspace credential to a host you never configured.
+
 Three further network behaviours are worth stating explicitly:
 
 - **Sign-in** contacts the account endpoint to start and complete a browser authorisation, or to
@@ -67,6 +78,15 @@ Three further network behaviours are worth stating explicitly:
 
 Nexus does not send captured data to any third party. It has no analytics, telemetry or crash
 reporting of its own beyond the workspace pipeline described above.
+
+**Nothing is contributed to the Open Alexandria Project.** The README describes a pledge to spend a
+share of what Nexus saves on building a public knowledge archive. That is a funding commitment, and
+it is not fed by your machine: there is no contribution path in the client, and the destinations
+listed above are the only ones there are. `nexus alexandria` records a preference against the day
+one exists; today it gates nothing, and it says so when you run it. If a contribution path is ever
+added, it will read that preference before it sends anything, and this section will describe it only
+once that is true — a test in the build fails if this document or the README says otherwise while no
+send path consults the setting.
 
 ## 3. Privacy tiers
 
@@ -82,6 +102,32 @@ consumer can filter by it without inference.
 
 `full` is a deliberate deep-dive setting for a debugging or investigation window, not a steady state.
 The intended workflow is to raise the tier, do the work, and drop back.
+
+Three things are sent at every tier, because a team cannot find or improve its work without them. Each has
+its own switch, and with the switch off the text is not even looked at:
+
+- **A short name for each session**, such as "Fix the sign-in redirect", at most 60 characters. When the
+  agent keeps a title of its own, that is used. When it does not, the name is the first few words of your
+  first request, so **a few of your own words can leave the machine this way**. Anything that looks like a
+  secret stops the name from being sent at all, and links, addresses, folders, long numbers and code are cut
+  out of it. Nothing can recognise a person's or a customer's name in ordinary words, nor every way of
+  saying a password that is an ordinary word ("log in with swordfish"). Switch it off with
+  `"session_titles": false` in `~/.nexus/config.json`, or for one repository with
+  `"sync": {"titles": false}` in its `.nexus`.
+- **How clear each request was**: a score and codes from a fixed list, such as "does not say how to check
+  it". The request is read on your machine by fixed rules, and none of its words are sent. Only you can
+  see your scores. Administrators and colleagues see a team average, and only when at least five people are
+  in it. Switch it off with `"prompt_review": false`, or for one repository with
+  `"sync": {"prompt_review": false}`.
+
+- **Skills, guides, learnings and package lists** from the repositories you work in, for your workspace's shared
+  library, while the workspace has sharing on (it is on unless an administrator turns it off). Only files that
+  are merged on the remote's default branch, with secrets, addresses and your folders removed.
+  `nexus hive check` shows what would be sent. Switch it off with `"hive": {"contribute": false}`, or for one
+  repository with `"sync": {"mastermind": false}` in its `.nexus`.
+
+An owner or administrator can also switch session names, request scores and each kind of library item off for the
+whole workspace. A machine picks that up within five minutes, and the console stops showing the ones it has.
 
 Changing the tier only affects **new** events. Events already captured keep the tier they were
 recorded under.
@@ -111,7 +157,10 @@ Recorded (this is the governance record):
 
 Never recorded at any tier without an explicit, separate opt-in:
 
-- File contents or diff bodies.
+- File contents or diff bodies, tool output and MCP arguments. The separate opt-in is the
+  **workspace capture depth**: an admin or owner of the workspace sets it to `full` in the
+  dashboard, with a consent dialog that lists what changes. At the default (`standard`) none of it
+  is recorded, and the server refuses it even from a client that sends it.
 - The model's answer text (`capture_model_answer`, off by default).
 - The model's internal reasoning (`capture_model_thinking`, off by default — the most sensitive
   capture, and treated as such).
@@ -119,6 +168,42 @@ Never recorded at any tier without an explicit, separate opt-in:
 When those opt-ins are enabled, the captured text is **redacted** unless a further explicit "raw"
 flag is set, and is length-capped. Enabling them per session is visible in the session's start-up
 report, so a developer always knows when a session is capturing more than usual.
+
+### Full capture depth
+
+When a workspace is set to `full`, the machines that belong to it record redacted **content** in
+addition to everything above: the text of files the agent wrote (including scratchpads), diffs,
+tool output, MCP call arguments, fetched URLs and page titles, and the shell commands' redirect
+targets. This is how you learn what the agent actually produced, and it is opt-in per workspace.
+
+- **Secrets are masked on your machine, before anything is written.** Keys, tokens, passwords,
+  connection strings, private-key blocks and email addresses are replaced with `[REDACTED:kind]`
+  markers. If masking fails or takes too long, nothing is kept for that item.
+- **Some files are never read, at any depth, by any setting:** `.env` files (all of them), key and
+  credential files, `*.tfstate`, `*.tfvars`, `.npmrc`, `.pypirc`, kubeconfigs, password vaults,
+  anything under `.git/`, the agent's own transcript and config directories, and your protected
+  paths. The event records that the file was touched, not what was in it.
+- **You can always go lower, never higher.** `nexus wrap --capture-depth standard`,
+  `NEXUS_CAPTURE_DEPTH=standard`, `NEXUS_NO_CAPTURE=1`, a `standard` in a repo's `.nexus`, or in
+  `~/.nexus/config.json` each lower a session or a machine to `standard`. A repository's `.nexus`
+  can never turn `full` on.
+- **You are told.** `nexus wrap` prints `Capture depth: full (workspace <id>, revision N)` at
+  start-up whenever it applies, the same way the other capture opt-ins are disclosed.
+  `nexus doctor` prints the effective depth and why.
+- **Where it goes.** Event excerpts (up to 4 KiB) ride the normal event stream. Longer bodies
+  (up to 256 KiB, the rest is cut and marked truncated) are held in `~/.nexus/content/`
+  (owner-only, capped at 256 MiB, oldest evicted first) and uploaded separately; the file is
+  deleted once the server has confirmed it. If the workspace is no longer at `full`, the server
+  refuses the upload and the machine deletes what it was holding. Sessions started with `--local`
+  never upload a body.
+- **When it is deleted from your machine.** Content expires at the end of your workspace's
+  retention window. From then on it is never uploaded or shown. It stays on disk for a further 30
+  days by default (`expired_content_keep_days` in [configuration.md](configuration.md)), then
+  Nexus removes it at the next session start or `nexus prune`. The record that the event happened
+  stays until ledger retention removes it.
+- **Who can read it.** The person whose session it was. An admin or owner can read it only after
+  giving a reason, and each such read is audited. Retention defaults to 90 days and deletion
+  requests cover it.
 
 ### One deliberate exception: transcript import
 

@@ -67,8 +67,9 @@ What is evaluated:
 
 - **Destructive commands.** Detection is structural, not a list of forbidden strings: the command is
   parsed into segments, and a destructive verb aimed at a root, system or home-root target is
-  refused. Quoting, line continuations, and path traversal are normalised first, so obfuscated forms
-  are caught alongside the obvious ones. Pipe-to-shell installs, filesystem wipes and writes to raw
+  refused. Quoting, line continuations, and path traversal are normalised first, so many obfuscated
+  forms are caught too. Not every one is, and what a script does once it runs is not seen: this is a guard rail,
+  not a sandbox. Pipe-to-shell installs, filesystem wipes and writes to raw
   disk devices are refused outright.
 - **Protected paths.** Writes to credential material, key files, version-control internals, secrets
   directories and production infrastructure paths are denied. The check covers writes made through
